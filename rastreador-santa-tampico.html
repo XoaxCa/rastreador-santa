@@ -1,0 +1,139 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rastreador de Santa Claus — Edición Tampico 🎅</title>
+<style>body{margin:0;background:#02040a;color:#fff;font-family:system-ui;overflow:hidden}
+#scene{position:fixed;inset:0}canvas{display:block}
+#hud{position:fixed;left:16px;top:16px;z-index:5;background:rgba(5,10,25,.72);border:1px solid rgba(255,255,255,.18);
+ border-radius:18px;padding:16px 18px;max-width:340px;backdrop-filter:blur(8px)}
+#hud h1{margin:0 0 4px;font-size:22px}#status{color:#ffd166;font-weight:700}
+.big{font-size:28px;font-weight:800;margin:6px 0}.row{display:flex;justify-content:space-between;gap:18px;font-size:14px;margin:3px 0}
+#bar{height:10px;background:rgba(255,255,255,.15);border-radius:99px;overflow:hidden;margin:10px 0 4px}
+#fill{height:100%;width:0;background:linear-gradient(90deg,#e63946,#ffd166,#2a9d8f);transition:width 1s}
+#count{font-size:15px;color:#bde0fe}#hint{position:fixed;right:16px;bottom:14px;z-index:5;font-size:13px;opacity:.8}
+@media(max-width:640px){#hud{left:10px;right:10px;top:10px;max-width:none}.big{font-size:23px}}</style></head>
+<body><div id="scene"></div>
+<div id="hud"><h1>🎅 Rastreador de Santa Claus</h1><div id="status">Localizando trineo…</div>
+<div class="big" id="where">Polo Norte</div><div id="count"></div>
+<div id="bar"><div id="fill"></div></div><div class="row"><span>Recorrido mundial</span><b id="pct">0%</b></div>
+<div class="row"><span>🎁 Regalos entregados</span><b id="gifts">0</b></div>
+<div class="row"><span>🦌 Velocidad</span><b id="speed">0 km/h</b></div>
+<div class="row"><span>📍 Coordenadas</span><b id="coords">90.00°, 0.00°</b></div>
+<div class="row"><span>⏭️ Siguiente parada</span><b id="next">—</b></div>
+<div class="row"><span>🎄 Llega a Tampico</span><b>24 dic · 9:35 p. m. aprox.</b></div>
+<div class="row"><span>🕒 Hora local</span><b id="clock">—</b></div></div>
+<div id="hint">Arrastra para girar la Tierra · rueda del mouse para acercar</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+// Ruta mundial de Nochebuena (hora UTC). La posición se calcula SOLO desde la hora real:
+// si entras 20 minutos después, Santa estará cerca de donde estaba, nunca brincará al otro lado.
+const Y=new Date().getFullYear();
+const ROUTE=[ // [hora UTC dic24/25, ciudad, lat, lon]
+ [10,"Polo Norte 🎅",90,0],[11,"Auckland, Nueva Zelanda",-36.85,174.76],[12,"Sídney, Australia",-33.87,151.21],
+ [13,"Tokio, Japón",35.68,139.69],[14,"Seúl, Corea del Sur",37.57,126.98],[15,"Pekín, China",39.90,116.40],
+ [16,"Bangkok, Tailandia",13.76,100.50],[17,"Nueva Delhi, India",28.61,77.21],[18,"Dubái, Emiratos Árabes",25.20,55.27],
+ [19,"Moscú, Rusia",55.76,37.62],[20,"Berlín, Alemania",52.52,13.40],[21,"París, Francia",48.86,2.35],
+ [22,"Londres, Reino Unido",51.51,-0.13],[23,"Reikiavik, Islandia",64.15,-21.94],
+ [24,"São Paulo, Brasil",-23.55,-46.63],[25,"Buenos Aires, Argentina",-34.60,-58.38],
+ [26,"Santiago, Chile",-33.45,-70.67],[27,"Ciudad de México, México 🇲🇽",19.43,-99.13],
+ [27.583,"Tampico, México 🇲🇽",22.22,-97.85],[28,"Monterrey, México 🇲🇽",25.69,-100.32],[29,"Denver, Estados Unidos",39.74,-104.99],
+ [30,"Los Ángeles, Estados Unidos",34.05,-118.24],[31,"Anchorage, Alaska",61.22,-149.90],
+ [32,"Honolulu, Hawái",21.31,-157.86],[33,"Polo Norte 🎅",90,0]];
+const START=Date.UTC(Y,11,24,10,0,0);           // salida: 24 dic 10:00 UTC (4:00 a. m. en Monterrey)
+const END=START+23*3600*1000;
+const NOCHEBUENA=new Date(Y,11,24,18,0,0);      // cuenta regresiva a la Nochebuena local
+const TOTAL_GIFTS=7891234567;
+function posAt(now){
+ if(now<START)return{lat:90,lon:0,where:"Polo Norte — preparando el trineo",next:ROUTE[1][1],pct:0,speed:0,gifts:0,state:"before"};
+ if(now>END)return{lat:90,lon:0,where:"Polo Norte — misión cumplida 🎄",next:"¡Feliz Navidad!",pct:1,speed:0,gifts:TOTAL_GIFTS,state:"after"};
+ const h=(now-START)/3600000+10; // hora UTC de ruta 10..33
+ let i=0;while(i<ROUTE.length-2&&h>ROUTE[i+1][0])i++;
+ const a=ROUTE[i],b=ROUTE[i+1],t=(h-a[0])/(b[0]-a[0]);
+ // interpolación suave (ease) + arco de altura
+ const e=t*t*(3-2*t);
+ let lon=a[3]+((b[3]-a[3]+540)%360-180)*e;
+ const lat=a[2]+(b[2]-a[2])*e;
+ const pct=(now-START)/(END-START);
+ // velocidad realista según distancia entre paradas
+ const R=6371,dLat=(b[2]-a[2])*Math.PI/180,dLon=((b[3]-a[3]+540)%360-180)*Math.PI/180;
+ const s=Math.sin(dLat/2)**2+Math.cos(a[2]*Math.PI/180)*Math.cos(b[2]*Math.PI/180)*Math.sin(dLon/2)**2;
+ const dist=2*R*Math.asin(Math.sqrt(s));
+ return{lat,lon:((lon+540)%360)-180,where:t<.5?a[1]:b[1],next:b[1],pct,
+  speed:Math.round(dist*(0.7+0.6*Math.sin(t*Math.PI))),gifts:Math.floor(TOTAL_GIFTS*pct),state:"flying"};
+}
+// ---- escena 3D ----
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.1,100);camera.position.z=3.1;
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);
+document.getElementById('scene').appendChild(renderer.domElement);
+// estrellas
+(()=>{const g=new THREE.BufferGeometry(),n=1800,p=new Float32Array(n*3);
+ for(let i=0;i<n;i++){const r=18+Math.random()*20,th=Math.random()*Math.PI*2,ph=Math.acos(2*Math.random()-1);
+  p[i*3]=r*Math.sin(ph)*Math.cos(th);p[i*3+1]=r*Math.cos(ph);p[i*3+2]=r*Math.sin(ph)*Math.sin(th);}
+ g.setAttribute('position',new THREE.BufferAttribute(p,3));
+ scene.add(new THREE.Points(g,new THREE.PointsMaterial({color:0xffffff,size:.05})));})();
+const earth=new THREE.Group();scene.add(earth);
+const tex=new THREE.TextureLoader().load("https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg",
+ undefined,undefined,()=>{});
+const globe=new THREE.Mesh(new THREE.SphereGeometry(1,64,64),
+ new THREE.MeshPhongMaterial({map:tex,color:0xffffff,shininess:18}));
+earth.add(globe);
+// atmósfera
+earth.add(new THREE.Mesh(new THREE.SphereGeometry(1.035,64,64),
+ new THREE.ShaderMaterial({vertexShader:"varying vec3 vN;void main(){vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+ fragmentShader:"varying vec3 vN;void main(){float i=pow(.72-dot(vN,vec3(0,0,1.)),2.2);gl_FragColor=vec4(.3,.6,1.,1.)*i*1.4;}",
+ blending:THREE.AdditiveBlending,side:THREE.BackSide,transparent:true})));
+scene.add(new THREE.AmbientLight(0x8899bb,.85));
+const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(5,2,4);scene.add(sun);
+function llToVec(lat,lon,r){const ph=(90-lat)*Math.PI/180,th=(lon+180)*Math.PI/180;
+ return new THREE.Vector3(-r*Math.sin(ph)*Math.cos(th),r*Math.cos(ph),r*Math.sin(ph)*Math.sin(th));}
+// ruta completa tenue + recorrido hecho brillante
+function routeLine(upto,color,opacity){const pts=[];
+ for(let m=0;m<=upto;m+=6){const p=posAt(START+m*60000);pts.push(llToVec(p.lat,p.lon,1.012));}
+ const g=new THREE.BufferGeometry().setFromPoints(pts);
+ return new THREE.Line(g,new THREE.LineBasicMaterial({color,transparent:true,opacity}));}
+earth.add(routeLine(23*60,0xffd166,.28));
+let doneLine=null;
+// marcador de Santa: punto brillante + anillo pulsante + trineo emoji
+const marker=new THREE.Group();
+marker.add(new THREE.Mesh(new THREE.SphereGeometry(.022,16,16),new THREE.MeshBasicMaterial({color:0xff3344})));
+const ring=new THREE.Mesh(new THREE.RingGeometry(.035,.045,32),
+ new THREE.MeshBasicMaterial({color:0xffd166,side:THREE.DoubleSide,transparent:true}));
+marker.add(ring);earth.add(marker);
+const cv=document.createElement('canvas');cv.width=cv.height=128;
+const cx2=cv.getContext('2d');cx2.font='96px serif';cx2.textAlign='center';cx2.fillText('🛷',64,96);
+const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),transparent:true}));
+sprite.scale.set(.22,.22,1);marker.add(sprite);sprite.position.y=.09;
+// girar con arrastre / zoom
+let drag=false,px=0,py=0,ry=.6,rx=.25,auto=true;
+addEventListener('pointerdown',e=>{drag=true;px=e.clientX;py=e.clientY;auto=false;});
+addEventListener('pointerup',()=>drag=false);
+addEventListener('pointermove',e=>{if(!drag)return;ry+=(e.clientX-px)*.005;rx+=(e.clientY-py)*.005;
+ rx=Math.max(-1.2,Math.min(1.2,rx));px=e.clientX;py=e.clientY;});
+addEventListener('wheel',e=>{camera.position.z=Math.max(1.7,Math.min(5,camera.position.z+e.deltaY*.002));});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);});
+const $=id=>document.getElementById(id),fmt=n=>n.toLocaleString('es-MX');
+function pad(n){return String(n).padStart(2,'0');}
+function tick(){
+ const now=Date.now(),p=posAt(now);
+ $('where').textContent=p.state==="flying"?"Cerca de "+p.where:p.where;
+ $('status').textContent=p.state==="before"?"🎄 Santa aún está en el Polo Norte":
+  p.state==="after"?"🎄 Santa ya regresó al Polo Norte":"🦌 ¡Santa está repartiendo regalos!";
+ const diff=NOCHEBUENA-now;
+ $('count').textContent=diff>0?`⏳ Faltan ${Math.floor(diff/86400000)} días ${pad(Math.floor(diff/3600000)%24)}:${pad(Math.floor(diff/60000)%60)}:${pad(Math.floor(diff/1000)%60)} para Nochebuena`:
+  p.state==="flying"?"🌙 ¡Es Nochebuena! Santa va en camino":"🎅 ¡Feliz Navidad!";
+ $('pct').textContent=(p.pct*100).toFixed(1)+'%';$('fill').style.width=(p.pct*100)+'%';
+ $('gifts').textContent=fmt(p.gifts);$('speed').textContent=fmt(p.speed)+' km/h';
+ $('coords').textContent=p.lat.toFixed(2)+'°, '+p.lon.toFixed(2)+'°';
+ $('next').textContent=p.next;$('clock').textContent=new Date(now).toLocaleTimeString('es-MX');
+ const v=llToVec(p.lat,p.lon,1.03);marker.position.copy(v);
+ ring.lookAt(v.clone().multiplyScalar(2));const s=1+Math.sin(now/280)*.35;ring.scale.set(s,s,s);
+ if(doneLine){earth.remove(doneLine);doneLine.geometry.dispose();}
+ if(p.state==="flying")doneLine=routeLine(Math.max(6,(now-START)/60000),0xff5566,.95),earth.add(doneLine);
+ if(auto){ // la cámara sigue suavemente a Santa
+   const targetRy=-((p.lon+180)*Math.PI/180)+Math.PI/2;
+   let d=((targetRy-ry+Math.PI*3)%(Math.PI*2))-Math.PI;ry+=d*.01;rx+=(p.lat*Math.PI/180*.55-rx)*.01;}
+ earth.rotation.y=ry;earth.rotation.x=rx;
+ renderer.render(scene,camera);requestAnimationFrame(tick);
+}
+tick();
+</script></body></html>
