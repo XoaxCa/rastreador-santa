@@ -9,7 +9,20 @@
 #bar{height:10px;background:rgba(255,255,255,.15);border-radius:99px;overflow:hidden;margin:10px 0 4px}
 #fill{height:100%;width:0;background:linear-gradient(90deg,#e63946,#ffd166,#2a9d8f);transition:width 1s}
 #count{font-size:15px;color:#bde0fe}#hint{position:fixed;right:16px;bottom:14px;z-index:5;font-size:13px;opacity:.8}
-@media(max-width:640px){#hud{left:10px;right:10px;top:10px;max-width:none}.big{font-size:23px}}</style></head>
+@media(max-width:640px){#hud{left:10px;right:10px;top:10px;max-width:none}.big{font-size:23px}}
+#scene{touch-action:none}
+#hud{pointer-events:none;max-height:calc(100dvh - 32px);overflow:auto}
+#toggle{pointer-events:auto;position:fixed;right:14px;top:14px;z-index:8;background:rgba(5,10,25,.85);
+ color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:10px 16px;font-weight:800;cursor:pointer}
+#hud.min .row,#hud.min #bar,#hud.min #count{display:none}
+@media(max-width:640px){
+ #hud{left:10px;right:10px;top:auto;bottom:10px;max-width:none;padding:12px 14px;border-radius:16px;
+  max-height:42dvh}
+ #hud h1{font-size:17px}.big{font-size:20px;margin:3px 0}
+ .row{font-size:12.5px;gap:10px}#count{font-size:13px}
+ #hint{display:none}#toggle{top:10px;right:10px;padding:9px 14px}
+}
+</style></head>
 <body><div id="scene"></div>
 <div id="hud"><h1>🎅 Rastreador de Santa Claus</h1><div id="status">Localizando trineo…</div>
 <div class="big" id="where">Polo Norte</div><div id="count"></div>
@@ -20,6 +33,7 @@
 <div class="row"><span>⏭️ Siguiente parada</span><b id="next">—</b></div>
 <div class="row"><span>🎄 Llega a Tampico</span><b>24 dic · 11:00 p. m. aprox.</b></div>
 <div class="row"><span>🕒 Hora local</span><b id="clock">—</b></div></div>
+<button id="toggle">Detalles</button>
 <div id="hint">Arrastra para girar la Tierra · rueda del mouse para acercar</div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script>
@@ -61,7 +75,7 @@ function posAt(now){
 }
 // ---- escena 3D ----
 const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.1,100);camera.position.z=3.1;
+const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.1,100);camera.position.z=innerWidth<innerHeight?4.1:3.1;
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);
 document.getElementById('scene').appendChild(renderer.domElement);
 // estrellas
@@ -104,10 +118,17 @@ const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasText
 sprite.scale.set(.22,.22,1);marker.add(sprite);sprite.position.y=.09;
 // girar con arrastre / zoom
 let drag=false,px=0,py=0,ry=.6,rx=.25,auto=true;
-addEventListener('pointerdown',e=>{drag=true;px=e.clientX;py=e.clientY;auto=false;});
+document.getElementById('toggle').onclick=()=>document.getElementById('hud').classList.toggle('min');
+if(innerWidth<640)document.getElementById('hud').classList.add('min');
+addEventListener('pointerdown',e=>{if(e.target.id==='toggle')return;drag=true;px=e.clientX;py=e.clientY;auto=false;});
 addEventListener('pointerup',()=>drag=false);
 addEventListener('pointermove',e=>{if(!drag)return;ry+=(e.clientX-px)*.005;rx+=(e.clientY-py)*.005;
  rx=Math.max(-1.2,Math.min(1.2,rx));px=e.clientX;py=e.clientY;});
+let pinchD=0;
+addEventListener('touchmove',e=>{if(e.touches.length===2){e.preventDefault();auto=false;
+ const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+ if(pinchD)camera.position.z=Math.max(1.7,Math.min(5,camera.position.z-(d-pinchD)*.01));pinchD=d;}},{passive:false});
+addEventListener('touchend',()=>pinchD=0);
 addEventListener('wheel',e=>{camera.position.z=Math.max(1.7,Math.min(5,camera.position.z+e.deltaY*.002));});
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
  renderer.setSize(innerWidth,innerHeight);});
